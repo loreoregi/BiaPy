@@ -111,6 +111,7 @@ def test_setup_print(capsys):
     out = capsys.readouterr().out
     assert json.dumps(command[0]) in out
     assert "[mcp_servers.biapy]" in out
+    assert "biapy skill" in out
 
 
 def test_setup_without_agent_commands(monkeypatch, tmp_path):
@@ -128,9 +129,24 @@ def test_setup_without_agent_commands(monkeypatch, tmp_path):
     config = json.loads((tmp_path / ".mcp.json").read_text())
     assert config["mcpServers"]["biapy"] == {"command": "/env/bin/biapy", "args": ["mcp"]}
     assert "other" in config["mcpServers"]  # what was there is kept
+    assert (tmp_path / ".claude" / "skills" / "biapy" / "SKILL.md").is_file()
 
     mcp_server.setup("codex")
     toml = (tmp_path / ".codex" / "config.toml").read_text()
     assert '[mcp_servers.biapy]\ncommand = "/env/bin/biapy"\nargs = ["mcp"]' in toml
     assert "already has" in mcp_server.setup("codex")  # not added twice
+    assert (tmp_path / ".codex" / "skills" / "biapy" / "SKILL.md").is_file()
 
+
+def test_skill_prompt_and_resource():
+    """The skill as the MCP resource biapy://skill/SKILL.md and the prompt 'skill', for agents without skills."""
+    import anyio
+
+    server = _server()
+    from biapy.agent.skill_loader import SKILL_FILE, skill_text
+
+    assert [p.name for p in anyio.run(server.list_prompts)] == ["skill"]
+    prompt = anyio.run(server.get_prompt, "skill", None)
+    assert prompt.messages[0].content.text == skill_text()
+    contents = list(anyio.run(server.read_resource, "biapy://skill/SKILL.md"))
+    assert contents[0].content == SKILL_FILE.read_text(encoding="utf-8")

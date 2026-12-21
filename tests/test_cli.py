@@ -1,7 +1,7 @@
 """
 Tests of the subcommands of the ``biapy`` command (``validate-config``, ``check-data``, ``list-workflows``,
 ``inspect-image``, ``get-config-template``, ``list-templates``, ``create-config``, ``search-bmz-models``,
-``inspect-results``, ``plan``, ``run``, ``job-status`` and ``stop-job``):
+``inspect-results``, ``plan``, ``run``, ``job-status``, ``stop-job`` and ``skill``):
 their ``--json`` output (``schema_version``, ``ok``, ``errors``, ``warnings`` and ``data``), their text output and their
 exit codes.
 
@@ -14,6 +14,7 @@ The subcommands run in this process (``biapy.main`` with ``sys.argv``), so BiaPy
     pytest tests/test_cli.py -q
 """
 import json
+import os
 import sys
 import time
 
@@ -108,6 +109,21 @@ def test_list_workflows(monkeypatch, capsys):
     code, out, _ = _run(monkeypatch, capsys, "list-workflows")
     assert code == 0
     assert out.split() == VALID_WORKFLOWS
+
+
+#########
+# skill #
+#########
+def test_skill(monkeypatch, capsys):
+    code, report = _run_json(monkeypatch, capsys, "skill")
+    assert code == 0
+    assert "## Steps" in report["data"]["text"]
+    assert not report["data"]["text"].startswith("---")  # without the front matter
+    assert os.path.isfile(os.path.join(report["data"]["path"], "SKILL.md"))
+
+    code, out, _ = _run(monkeypatch, capsys, "skill", "--path")
+    assert code == 0
+    assert out.strip() == report["data"]["path"]
 
 
 #################

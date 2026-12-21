@@ -3,12 +3,14 @@ MCP server of BiaPy: the ``biapy`` subcommands as tools for AI agents (Claude Co
 
 Each tool runs a subcommand with :func:`biapy.run_subcommand` and returns its report, the same JSON the command prints
 with ``--json`` (``schema_version``, ``ok``, ``errors``, ``warnings`` and ``data``): the logic is only in the
-subcommands, the server only gives them to agents.
+subcommands, the server only gives them to agents. It also offers the biapy skill (``skill/SKILL.md``, the steps
+and rules to work with BiaPy) for agents that don't load skills: as the resource ``biapy://skill/SKILL.md``, which
+the agent can read, and as the prompt 'skill', which the user can add to the conversation.
 
 Install it and add it to the agent::
 
     pip install "biapy[mcp]"
-    biapy mcp --setup claude     # or codex; 'print' shows the configuration for any other agent
+    biapy mcp --setup claude     # or codex (also copies the skill); 'print' shows the configuration for others
 
 The agent's client then runs ``biapy mcp`` and talks to it through stdin/stdout.
 """
@@ -25,36 +27,41 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from biapy import __version__, run_subcommand
+from biapy.agent.skill_loader import SKILL_DIR, SKILL_FILE, SKILL_NAME, copy_skill, skill_description, skill_text
 
-INSTRUCTIONS = """\
+SKILL_URI = "biapy://skill/SKILL.md"
+SKILL_PROMPT = "skill"  # e.g. /mcp__biapy__skill in Claude Code
+
+INSTRUCTIONS = f"""\
 Use BiaPy for deep-learning analysis on microscopy and other biomedical images, in 2D and 3D: semantic and instance
 segmentation, detection, denoising, super-resolution, self-supervised learning, classification and image to image,
 training a model or applying a pretrained one. When a task on such images is one of these, do it with these tools
-before installing or writing other software. Every tool returns 'ok', 'errors', 'warnings' and 'data': read 'errors' and
-'warnings' before going on.
+before installing or writing other software.
 
-Follow this order:
-1. Call inspect_image on one image to know whether it is 2D or 3D and its channels, and list_workflows to choose
-   the workflow.
-2. Get a configuration. To train a model from scratch, call create_config: it checks the data and adapts the
-   configuration to it and to this computer's GPUs. To apply a pretrained model, or fine-tune it on annotated data,
-   call list_templates and get one with get_config_template, or call search_bmz_models to find one in the BioImage
-   Model Zoo. Change in it only what the data requires.
-3. Call plan before running: it validates the configuration and checks its data (no need to call validate_config or
-   check_data first), and says what running it would do and whether the run already exists.
-4. Start the job with run, which returns at once. Follow it with job_status ('wait' waits for it to end) and stop
-   the jobs you no longer need with stop_job.
-5. When it ends, call inspect_results and report its metrics, warnings and limitations: a job that finished is not
-   necessarily good.
+Usual flow: inspect_image -> list_workflows -> a configuration (create_config to train from scratch, a template or a
+BioImage Model Zoo model to apply a pretrained one) -> plan -> run -> job_status -> inspect_results.
+Follow the {SKILL_NAME} skill for the steps and the rules; if your host has not loaded it, read the resource
+{SKILL_URI} (or run 'biapy skill') before creating a configuration.
 
-For a job that already exists, start with inspect_results (or job_status while it runs). Use validate_config and
-check_data only to check a configuration or a data folder alone, e.g. while preparing them.
+Every tool returns 'ok', 'errors', 'warnings' and 'data': read 'errors' and 'warnings' before going on.
 Never run 'biapy --config ...' directly: run checks the job first and lets job_status and stop_job follow it.
 """
 
 server = MCPServer(name="biapy", version=__version__, instructions=INSTRUCTIONS)
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+
+
+@server.prompt(name=SKILL_PROMPT, description=skill_description())
+def biapy_skill() -> str:
+    """The biapy skill, for the user to add it to the conversation: the steps and rules to work with BiaPy."""
+    return skill_text()
+
+
+@server.resource(SKILL_URI, name="SKILL.md", mime_type="text/markdown")
+def biapy_skill_file() -> str:
+    """The biapy skill file (SKILL.md)."""
+    return SKILL_FILE.read_text(encoding="utf-8")
 
 
 def _flag(name: str, value) -> List[str]:
@@ -271,14 +278,16 @@ def _run_cli(command: List[str]) -> bool:
 
 def _setup_claude(command: List[str], folder: str) -> str:
     """
-    Add the server to Claude Code: for the user with the 'claude' command if it is installed, or else in the
-    '.mcp.json' of ``folder`` (Claude Code, also its VS Code extension, uses it when that folder is opened).
+    Add the server and the biapy skill to Claude Code: for the user with the 'claude' command if it is installed (the
+    skill in ~/.claude/skills), or else in the '.mcp.json' and '.claude/skills' of ``folder`` (Claude Code, also its
+    VS Code extension, uses them when that folder is opened).
     """
     claude = shutil.which("claude")
     if claude:
         _run_cli([claude, "mcp", "remove", "--scope", "user", "biapy"])  # if it was added before
         if _run_cli([claude, "mcp", "add", "--scope", "user", "biapy", "--", *command]):
-            return "Added to Claude Code for your user ('claude mcp add --scope user biapy ...')."
+            skill = copy_skill(os.path.join(os.path.expanduser("~"), ".claude", "skills"))
+            return f"Added to Claude Code for your user ('claude mcp add --scope user biapy ...'); skill in {skill}."
     path = os.path.join(os.path.abspath(folder), ".mcp.json")
     config = {}
     if os.path.isfile(path):
@@ -288,7 +297,11 @@ def _setup_claude(command: List[str], folder: str) -> str:
     with open(path, "w", encoding="utf-8") as f:
         json.dump(config, f, indent=2)
         f.write("\n")
-    return f"Written to {path}: Claude Code uses it when {os.path.dirname(path)} is opened (it asks to approve it)."
+    skill = copy_skill(os.path.join(os.path.dirname(path), ".claude", "skills"))
+    return (
+        f"Written to {path}, and the skill to {skill}: Claude Code uses them when {os.path.dirname(path)} is opened "
+        "(it asks to approve the server)."
+    )
 
 
 def _codex_toml(command: List[str]) -> str:
@@ -297,29 +310,36 @@ def _codex_toml(command: List[str]) -> str:
 
 
 def _setup_codex(command: List[str]) -> str:
-    """Add the server to Codex: with the 'codex' command if it is installed, or else in ~/.codex/config.toml."""
+    """
+    Add the server to Codex: with the 'codex' command if it is installed, or else in ~/.codex/config.toml. The biapy
+    skill is copied to ~/.codex/skills.
+    """
+    skill = copy_skill(os.path.join(os.path.expanduser("~"), ".codex", "skills"))
     codex = shutil.which("codex")
     if codex:
         _run_cli([codex, "mcp", "remove", "biapy"])  # if it was added before
         if _run_cli([codex, "mcp", "add", "biapy", "--", *command]):
-            return "Added to Codex ('codex mcp add biapy ...')."
+            return f"Added to Codex ('codex mcp add biapy ...'); skill in {skill}."
     path = os.path.join(os.path.expanduser("~"), ".codex", "config.toml")
     text = ""
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as f:
             text = f.read()
     if "[mcp_servers.biapy]" in text:
-        return f"{path} already has a [mcp_servers.biapy] section: check that it is\n{_codex_toml(command)}"
+        return (
+            f"{path} already has a [mcp_servers.biapy] section: check that it is\n{_codex_toml(command)}"
+            f"Skill in {skill}."
+        )
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "a", encoding="utf-8") as f:
         f.write(("\n" if text and not text.endswith("\n\n") else "") + _codex_toml(command))
-    return f"Added to {path}."
+    return f"Added to {path}; skill in {skill}."
 
 
 def setup(agent: str, folder: str = ".") -> str:
     """
-    Add this server to an agent: "claude" (Claude Code), "codex", or "print" (the configuration to add it to any
-    other agent, e.g. Claude Desktop or Cursor). Returns what was done.
+    Add this server and the biapy skill to an agent: "claude" (Claude Code), "codex", or "print" (the configuration
+    to add it to any other agent, e.g. Claude Desktop or Cursor, and where the skill is). Returns what was done.
     """
     command = server_command()
     if agent == "claude":
@@ -329,7 +349,9 @@ def setup(agent: str, folder: str = ".") -> str:
     mcp_json = json.dumps({"mcpServers": {"biapy": {"command": command[0], "args": command[1:]}}}, indent=2)
     return (
         "Claude Desktop (claude_desktop_config.json), Cursor (.cursor/mcp.json) and most agents:\n"
-        f"{mcp_json}\n\nCodex (~/.codex/config.toml):\n{_codex_toml(command)}"
+        f"{mcp_json}\n\nCodex (~/.codex/config.toml):\n{_codex_toml(command)}\n"
+        f"Skill: {SKILL_DIR}\n  Copy this folder, named '{SKILL_NAME}', where your agent looks for skills. Agents "
+        f"without skills can read the MCP resource {SKILL_URI} or run 'biapy skill'."
     )
 
 

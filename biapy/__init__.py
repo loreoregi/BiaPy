@@ -954,6 +954,33 @@ def _stop_job_cli(argv):
     _finish(report, args.json, print_text)
 
 
+def _skill_cli(argv):
+    """
+    Print from the command line the biapy skill: the steps and rules for AI agents that use BiaPy.
+
+    Usage::
+
+        biapy skill [--path] [--json]
+
+    Parameters
+    ----------
+    argv : list of str
+        Command-line arguments after ``skill``.
+    """
+    parser = _command_parser("skill", "Print the biapy skill: the steps and rules for AI agents that use BiaPy.")
+    parser.add_argument(
+        "--path",
+        action="store_true",
+        help="Print only the folder of the skill, to copy it where an agent looks for skills",
+    )
+    args = parser.parse_args(argv)
+
+    from biapy.agent.skill_loader import SKILL_DIR, skill_text
+
+    report = _report(path=str(SKILL_DIR), text=skill_text())
+    _finish(report, args.json, lambda r: print(r["path"] if args.path else r["text"]))
+
+
 # Subcommands of the 'biapy' command: they have their own options and don't run a job
 _SUBCOMMANDS = {
     "validate-config": _validate_config_cli,
@@ -969,6 +996,7 @@ _SUBCOMMANDS = {
     "run": _run_cli,
     "job-status": _job_status_cli,
     "stop-job": _stop_job_cli,
+    "skill": _skill_cli,
 }
 
 
@@ -1115,6 +1143,7 @@ def main():
         "  run                   run a job in the background, after checking it as 'plan' does\n"
         "  job-status            say whether a job is running, where it is and, if it failed, why\n"
         "  stop-job              stop a job started with 'run'\n"
+        "  skill                 print the biapy skill: the steps and rules for AI agents\n"
         "  mcp                   run the MCP server, for agents (needs 'pip install biapy[mcp]')\n",
     )
 

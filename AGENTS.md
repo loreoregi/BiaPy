@@ -40,7 +40,7 @@ Check a config without running it: `biapy validate-config my_config.yaml [--no-d
 | `biapy/config/` | `config.py`: every config option with its default value |
 | `biapy/data/` | Data loading, normalization, pre/post-processing and data generators |
 | `biapy/models/` | One file per architecture; `__init__.py` has `build_model()` and BioImage Model Zoo loading |
-| `biapy/agent/` | MCP server for AI agents (`biapy mcp`, needs `pip install "biapy[mcp]"`; `biapy mcp --setup claude|codex|print` adds it to an agent): each tool runs a subcommand with `run_subcommand()` and returns its `--json` report. Add no logic here: put it in the subcommand |
+| `biapy/agent/` | MCP server for AI agents (`biapy mcp`, needs `pip install "biapy[mcp]"`; `biapy mcp --setup claude|codex|print` adds it to an agent): each tool runs a subcommand with `run_subcommand()` and returns its `--json` report. Add no logic here: put it in the subcommand. `skill/SKILL.md` is the biapy skill (steps and rules for agents that use BiaPy): `--setup` copies it to the agent, the server offers it as the resource `biapy://skill/SKILL.md` and the prompt `skill`, and `biapy skill` prints it (`skill_loader.py`, which must import without the MCP SDK). Change it when the steps an agent should follow change |
 | `biapy/wizard/` | Logic of the configuration wizard shared by the front-ends (BiaPy-GUI, Fiji plugin): data checks, nnU-Net-like planning and config building. Must import without loading PyTorch |
 | `biapy/citations/` | `references.yaml`: works to cite and the config rules that decide when each applies (written as `CITATIONS.md`/`citations.bib` at the end of `run_job()` and used in BMZ exports) |
 | `biapy/utils/` | Helpers, callbacks and standalone scripts |
@@ -51,7 +51,7 @@ The Python API (`BiaPy` class with `train()`, `test()`, `predict()`, `load_workf
 `export_model_to_bmz()`; `build_config()`, `validate_config()`) is in `biapy/_biapy.py`, and the CLI
 (`biapy` command and its subcommands: `validate-config`, `check-data`, `list-workflows`, `inspect-image`,
 `get-config-template`, `list-templates`, `create-config`, `search-bmz-models`, `inspect-results`, `plan`, `run`,
-`job-status`, `stop-job`) in `biapy/__init__.py`. `biapy/__init__.py` imports the engine
+`job-status`, `stop-job`, `skill`) in `biapy/__init__.py`. `biapy/__init__.py` imports the engine
 lazily: `import biapy` must not load PyTorch, so don't add top-level imports of torch or `biapy._biapy` there.
 
 ## Install
